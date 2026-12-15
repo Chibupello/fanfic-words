@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Слова из фанфиков</title>
+<meta name="claude:search" content="Читалка английских текстов для изучения слов. Нажмите на слово, чтобы увидеть перевод по контексту и транскрипцию, сохраните его и повторяйте в играх: подбор пар и пропущенное слово.">
+<style>
+:root{--bg:#faf6ef;--card:#fff;--ink:#2b2522;--mut:#7a706a;--acc:#8a3f5c;--on:#fff;--line:#e6ddd0;--ok:#2e7d4f;--no:#b3362c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#1c1918;--card:#272221;--ink:#eee6df;--mut:#a89d96;--acc:#e39ab5;--on:#2b1520;--line:#3d3533;--ok:#7fd3a0;--no:#ff9389}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#1c1918;--card:#272221;--ink:#eee6df;--mut:#a89d96;--acc:#e39ab5;--on:#2b1520;--line:#3d3533;--ok:#7fd3a0;--no:#ff9389}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,sans-serif}
+main{max-width:40rem;margin:auto;padding:12px 16px 90px}
+button,textarea,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+button.p,nav button[aria-current=true]{background:var(--acc);color:var(--on)}
+textarea,input{box-sizing:border-box;width:100%}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid var(--line)}
+nav button{flex:1}
+.w{cursor:pointer}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
+.m{color:var(--mut);font-size:.9em}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ok{border-color:var(--ok);color:var(--ok)}.no{border-color:var(--no);color:var(--no)}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(92vw,28rem)}
+</style></head><body>
+<main id="app"></main>
+<dialog id="dlg"></dialog>
+<nav id="nav"></nav>
+<script>
+const $=id=>document.getElementById(id);
+function el(tag,text,props){const e=document.createElement(tag);if(text!=null)e.textContent=text;return Object.assign(e,props||{})}
+const btn=(t,f,c)=>el('button',t,{onclick:f,className:c||''});
+const box=(cls,...kids)=>{const d=el('div',null,{className:cls});d.append(...kids.filter(Boolean));return d};
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const keep=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+let book=load('book',''),page=load('page',0),words=load('words',[]),tab='read',timer;
+const ai=window.claude?claude.use('sample'):Promise.resolve(null);
+const store=(async()=>{try{const db=await claude.use('db'),u=await claude.use('user');return db.collection('data/users/'+await u.id())}catch(e){return null}})();
+store.then(async c=>{if(!c)return;try{const s=await c.get();s.docs.forEach(d=>{const w={...d.data()},i=words.findIndex(x=>x.id===w.id);i<0?words.push(w):words[i]=w});keep('words',words);if(tab==='words')show('words')}catch(e){}});
+function save(w){keep('words',words);store.then(c=>c&&c.doc(w.id).set(w)).catch(()=>{})}
+function say(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';speechSynthesis.speak(u)}catch(e){}}
+function popup(...kids){const d=$('dlg');d.replaceChildren(...kids,btn('Закрыть',()=>d.close()));if(!d.open)d.showModal()}
+
+function read(a){
+ if(!book){
+  const t=el('textarea',null,{rows:8,placeholder:'Вставьте сюда текст фанфика на английском'});
+  const f=el('input',null,{type:'file',accept:'.txt,.html,.htm,text/plain,text/html'});
+  const open=s=>{if(!s.trim())return;book=s;page=0;if(!keep('book',s))popup(el('p','Текст слишком большой и не сохранится после закрытия. Загружайте по частям.'));keep('page',0);show('read')};
+  f.onchange=async()=>{const x=f.files[0];if(!x)return;let s=await x.text();if(/html?$/i.test(x.name)){const d=new DOMParser().parseFromString(s,'text/html');d.querySelectorAll('script,style').forEach(n=>n.remove());d.querySelectorAll('p,br,div,h1,h2,h3,li').forEach(n=>n.append('\n'));s=d.body.textContent}open(s)};
+  a.append(el('h2','Новый фанфик'),f,el('p','или'),t,btn('Читать',()=>open(t.value),'p'));return}
+ const pars=book.split(/\n+/).filter(s=>s.trim()),max=Math.max(1,Math.ceil(pars.length/20));
+ page=Math.min(page,max-1);
+ const go=n=>{page=n;keep('page',n);show('read');scrollTo(0,0)};
+ for(const par of pars.slice(page*20,page*20+20)){
+  const p=el('p');
+  for(const sent of par.match(/[^.!?…]+[.!?…"”’]*\s*/g)||[par])
+   for(const part of sent.split(/([A-Za-z]+(?:['’-][A-Za-z]+)*)/))
+    p.append(/^[A-Za-z]/.test(part)?el('span',part,{className:'w',onclick:()=>lookup(part,sent.trim())}):part);
+  a.append(p)}
+ const nav=box('row');
+ if(page>0)nav.append(btn('← Назад',()=>go(page-1)));
+ nav.append(el('span',(page+1)+' / '+max,{className:'m'}));
+ if(page<max-1)nav.append(btn('Дальше →',()=>go(page+1),'p'));
+ a.append(nav,btn('Другой текст',()=>{book='';keep('book','');show('read')}))}
+
+let req=0;
+async function tr(q){
+ const r=await fetch('https://api.mymemory.translated.net/get?langpair=en|ru&q='+encodeURIComponent(q)),j=await r.json(),t=j.responseData&&j.responseData.translatedText;
+ if(!r.ok||j.responseStatus!=200||!t||/MYMEMORY WARNING/i.test(t))throw 0;
+ return t}
+async function phon(t){try{const j=await(await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+encodeURIComponent(t.toLowerCase()))).json();return j[0].phonetic||j[0].phonetics.find(p=>p.text).text}catch(e){return ''}}
+function lookup(word,ctx){
+ const inp=el('input',null,{value:word}),out=el('div');
+ const run=async()=>{
+  const term=inp.value.trim(),n=++req;if(!term)return;
+  out.replaceChildren(el('p','Перевожу…'));
+  try{
+   const [t,ipa,sent]=await Promise.all([tr(term),phon(term),ctx.length<160?tr(ctx).catch(()=>''):'']);
+   if(n!==req)return;
+   const fix=el('input',null,{value:t});
+   out.replaceChildren(el('p','Перевод (можно исправить):',{className:'m'}),fix,el('div',ipa,{className:'m'}),el('p',sent?'Всё предложение: '+sent:''),
+    btn('＋ В изучаемые',e=>{const v=fix.value.trim();if(!v)return;if(!words.some(x=>x.term.toLowerCase()===term.toLowerCase()&&x.tr===v)){words.push({id:'w'+Date.now(),term,ctx,tr:v,ipa,mean:sent});save(words[words.length-1])}e.target.textContent='✓ Сохранено';e.target.disabled=true},'p'))
+  }catch(e){if(n===req)out.replaceChildren(el('p','Перевод не получен. Проверьте интернет; возможно, исчерпан дневной лимит.'))}};
+ popup(inp,box('row',btn('Перевести',run),btn('🔊',()=>say(inp.value))),el('p',ctx,{className:'m'}),out);
+ run()}
+
+function list(a){
+ a.append(el('h2','Изучаемые слова: '+words.length));
+ if(!words.length)a.append(el('p','Пока пусто. Нажмите на слово в тексте.'));
+ for(const w of [...words].reverse())
+  a.append(box('card',el('b',w.term),el('span',' '+w.ipa,{className:'m'}),el('div',w.tr),el('div',w.mean,{className:'m'}),el('p',w.ctx),
+   box('row',btn('🔊',()=>say(w.term)),btn('Удалить',()=>{words=words.filter(x=>x!==w);keep('words',words);store.then(c=>c&&c.doc(w.id).delete()).catch(()=>{});show('words')}))))}
+
+const mix=a=>a.map(v=>[Math.random(),v]).sort((x,y)=>x[0]-y[0]).map(v=>v[1]);
+const wrong=w=>popup(el('h3','Правильное значение'),el('p',w.term+' — '+w.tr),el('p',w.mean,{className:'m'}),el('p',w.ctx));
+function pick(){const seen=new Set();return mix(words).sort((a,b)=>(b.miss||0)-(a.miss||0)).filter(w=>{const k=w.tr.toLowerCase(),t=w.term.toLowerCase();if(seen.has(k)||seen.has('='+t))return false;seen.add(k);seen.add('='+t);return true})}
+function mark(w,ok){w.miss=Math.max(0,(w.miss||0)+(ok?-1:2));save(w)}
+
+function games(a){
+ if(pick().length<3){a.append(el('p','Для игр сохраните хотя бы 3 слова с разными переводами.'));return}
+ a.append(el('h2','Игры'),box('row',btn('Подбор пар',()=>pairs(false),'p'),btn('Пары на время',()=>pairs(true)),btn('Пропущенное слово',gap,'p')))}
+
+function pairs(timed){
+ clearInterval(timer);
+ const a=$('app'),set=pick().slice(0,5),info=el('p','Выберите слово и его перевод',{className:'m'}),g=box('grid'),start=Date.now();
+ let sel=null,left=set.length;
+ const L=mix(set),R=mix(set);
+ const tap=(b,w,side)=>{
+  if(!sel||sel.side===side){if(sel)sel.b.className='';sel={b,w,side};b.className='p';return}
+  const s=sel;sel=null;s.b.className='';
+  if(s.w!==w){const word=side?s.w:w;mark(word,false);wrong(word);return}
+  [s.b,b].forEach(x=>{x.disabled=true;x.className='ok'});mark(w,true);
+  if(!--left){clearInterval(timer);info.textContent='Готово за '+Math.round((Date.now()-start)/1000)+' с';a.append(btn('Ещё раунд',()=>pairs(timed),'p'))}};
+ L.forEach((w,i)=>{for(const [word,side] of [[w,0],[R[i],1]]){const b=btn(side?word.tr:word.term);b.onclick=()=>tap(b,word,side);g.append(b)}});
+ a.replaceChildren(info,g);
+ if(timed)timer=setInterval(()=>info.textContent='⏱ '+Math.round((Date.now()-start)/1000)+' с',500)}
+
+function gap(){
+ clearInterval(timer);
+ const a=$('app'),pool=pick(),top=pool.slice(0,5),w=top[Math.floor(Math.random()*top.length)];
+ const esc=w.term.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),re=new RegExp('(?<![A-Za-z])'+esc+'(?![A-Za-z])','gi');
+ const found=w.ctx.search(re)>=0;
+ const opts=box('grid');let done=false;
+ for(const o of mix([w,...mix(pool.filter(x=>x!==w)).slice(0,3)])){
+  const b=btn(o.term,()=>{if(done)return;done=true;const ok=o===w;b.className=ok?'ok':'no';mark(w,ok);if(!ok)wrong(w);a.append(el('p',w.ctx),btn('Следующее →',gap,'p'))});
+  opts.append(b)}
+ a.replaceChildren(el('h2','Пропущенное слово'),el('p',found?w.ctx.replace(re,'_____'):'Какое слово значит «'+w.tr+'»?'),opts)}
+
+const tabs={read:['📖 Читать',read],words:['📝 Слова',list],games:['🎮 Игры',games]};
+function show(t){tab=t;clearInterval(timer);$('app').replaceChildren();tabs[t][1]($('app'));
+ $('nav').replaceChildren(...Object.keys(tabs).map(k=>{const b=btn(tabs[k][0],()=>show(k));b.setAttribute('aria-current',k===t);return b}))}
+show('read');
+</script></body></html>
