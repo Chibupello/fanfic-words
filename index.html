@@ -15,6 +15,7 @@ textarea,input{box-sizing:border-box;width:100%}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid var(--line)}
 nav button{flex:1}
 .w{cursor:pointer}
+.bm{background:#ffe14d;color:#222;border-radius:4px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
 .m{color:var(--mut);font-size:.9em}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
@@ -32,7 +33,7 @@ const btn=(t,f,c)=>el('button',t,{onclick:f,className:c||''});
 const box=(cls,...kids)=>{const d=el('div',null,{className:cls});d.append(...kids.filter(Boolean));return d};
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const keep=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
-let book=load('book',''),page=load('page',0),words=load('words',[]),tab='read',timer;
+let words=load('words',[]),tab='read',timer;
 const ai=window.claude?claude.use('sample'):Promise.resolve(null);
 const store=(async()=>{try{const db=await claude.use('db'),u=await claude.use('user');return db.collection('data/users/'+await u.id())}catch(e){return null}})();
 store.then(async c=>{if(!c)return;try{const s=await c.get();s.docs.forEach(d=>{const w={...d.data()},i=words.findIndex(x=>x.id===w.id);i<0?words.push(w):words[i]=w});keep('words',words);if(tab==='words')show('words')}catch(e){}});
@@ -40,27 +41,50 @@ function save(w){keep('words',words);store.then(c=>c&&c.doc(w.id).set(w)).catch(
 function say(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';speechSynthesis.speak(u)}catch(e){}}
 function popup(...kids){const d=$('dlg');d.replaceChildren(...kids,btn('Закрыть',()=>d.close()));if(!d.open)d.showModal()}
 
+let books=load('books',null),cur=load('cur',null),jump=true;
+if(!books){books=[];const old=load('book','');if(old){books.push({id:'b1',name:'Мой фанфик',page:load('page',0),marks:[]});if(keep('text_b1',old)){}else{try{localStorage.removeItem('book')}catch(e){}keep('text_b1',old)}cur='b1'}if(keep('books',books)){try{if(load('text_b1',''))localStorage.removeItem('book')}catch(e){}}}
+function openBook(id){cur=id;keep('cur',id);jump=true;show('read');if(!id)scrollTo(0,0)}
+function library(a){
+ a.append(el('h2','Мои фанфики'));
+ for(const b of books)a.append(box('card',el('b',b.name),el('div','Закладок: '+b.marks.length,{className:'m'}),box('row',btn('Открыть',()=>openBook(b.id),'p'),btn('Удалить',()=>{if(!confirm('Удалить «'+b.name+'»?'))return;books=books.filter(x=>x!==b);keep('books',books);try{localStorage.removeItem('text_'+b.id)}catch(e){}show('read')}))));
+ if(books.length>=5){a.append(el('p','Можно хранить до 5 текстов. Удалите один, чтобы добавить новый.',{className:'m'}));return}
+ const t=el('textarea',null,{rows:6,placeholder:'Вставьте текст на английском'});
+ const f=el('input',null,{type:'file',accept:'.txt,.html,.htm,text/plain,text/html'});
+ const add=(s,name)=>{if(!s.trim())return;const b={id:'b'+Date.now(),name:name||s.trim().slice(0,40),page:0,marks:[]};
+  if(!keep('text_'+b.id,s)){popup(el('p','Не хватает места. Удалите другой текст или загрузите по частям.'));return}
+  books.push(b);keep('books',books);openBook(b.id)};
+ f.onchange=async()=>{const x=f.files[0];if(!x)return;let s=await x.text();if(/html?$/i.test(x.name)){const d=new DOMParser().parseFromString(s,'text/html');d.querySelectorAll('script,style').forEach(n=>n.remove());d.querySelectorAll('p,br,div,h1,h2,h3,li').forEach(n=>n.append('\n'));s=d.body.textContent}add(s,x.name.replace(/\.\w+$/,''))};
+ a.append(el('h3','Добавить'),f,el('p','или'),t,btn('Читать',()=>add(t.value),'p'))}
 function read(a){
- if(!book){
-  const t=el('textarea',null,{rows:8,placeholder:'Вставьте сюда текст фанфика на английском'});
-  const f=el('input',null,{type:'file',accept:'.txt,.html,.htm,text/plain,text/html'});
-  const open=s=>{if(!s.trim())return;book=s;page=0;if(!keep('book',s))popup(el('p','Текст слишком большой и не сохранится после закрытия. Загружайте по частям.'));keep('page',0);show('read')};
-  f.onchange=async()=>{const x=f.files[0];if(!x)return;let s=await x.text();if(/html?$/i.test(x.name)){const d=new DOMParser().parseFromString(s,'text/html');d.querySelectorAll('script,style').forEach(n=>n.remove());d.querySelectorAll('p,br,div,h1,h2,h3,li').forEach(n=>n.append('\n'));s=d.body.textContent}open(s)};
-  a.append(el('h2','Новый фанфик'),f,el('p','или'),t,btn('Читать',()=>open(t.value),'p'));return}
- const pars=book.split(/\n+/).filter(s=>s.trim()),max=Math.max(1,Math.ceil(pars.length/20));
- page=Math.min(page,max-1);
- const go=n=>{page=n;keep('page',n);show('read');scrollTo(0,0)};
- for(const par of pars.slice(page*20,page*20+20)){
-  const p=el('p');
-  for(const sent of par.match(/[^.!?…]+[.!?…"”’]*\s*/g)||[par])
+ const bk=books.find(x=>x.id===cur);
+ if(!bk)return library(a);
+ const pars=load('text_'+bk.id,'').split(/\n+/).filter(x=>x.trim()),max=Math.max(1,Math.ceil(pars.length/20)),last=bk.marks[bk.marks.length-1];
+ if(jump&&last)bk.page=Math.floor(last.p/20);
+ const page=bk.page=Math.min(bk.page,max-1);keep('books',books);
+ const go=n=>{bk.page=n;show('read');scrollTo(0,0)};
+ let target=null;
+ a.append(btn('← Мои фанфики',()=>openBook(null)),el('h3',bk.name));
+ pars.slice(page*20,page*20+20).forEach((par,i)=>{
+  const p=el('p'),pi=page*20+i;
+  (par.match(/[^.!?…]+[.!?…"”’]*\s*/g)||[par]).forEach((sent,si)=>{
+   const node=el('span');
+   if(bk.marks.some(m=>m.p===pi&&m.s===si))node.className='bm';
+   if(last&&last.p===pi&&last.s===si)target=node;
    for(const part of sent.split(/([A-Za-z]+(?:['’-][A-Za-z]+)*)/))
-    p.append(/^[A-Za-z]/.test(part)?el('span',part,{className:'w',onclick:()=>lookup(part,sent.trim())}):part);
-  a.append(p)}
+    node.append(/^[A-Za-z]/.test(part)?el('span',part,{className:'w',onclick:()=>lookup(part,sent.trim(),{bk,p:pi,s:si,node})}):part);
+   p.append(node)});
+  a.append(p)});
  const nav=box('row');
  if(page>0)nav.append(btn('← Назад',()=>go(page-1)));
  nav.append(el('span',(page+1)+' / '+max,{className:'m'}));
  if(page<max-1)nav.append(btn('Дальше →',()=>go(page+1),'p'));
- a.append(nav,btn('Другой текст',()=>{book='';keep('book','');show('read')}))}
+ a.append(nav);
+ if(jump&&target)setTimeout(()=>target.scrollIntoView({block:'center'}),50);
+ jump=false}
+function markBtn(m){
+ const has=()=>m.bk.marks.findIndex(x=>x.p===m.p&&x.s===m.s),label=()=>has()<0?'🔖 Закладка':'Убрать закладку';
+ const b=btn(label(),()=>{const i=has();i<0?m.bk.marks.push({p:m.p,s:m.s}):m.bk.marks.splice(i,1);m.node.className=i<0?'bm':'';keep('books',books);b.textContent=label()});
+ return b}
 
 let req=0;
 async function tr(q){
@@ -68,7 +92,7 @@ async function tr(q){
  if(!r.ok||j.responseStatus!=200||!t||/MYMEMORY WARNING/i.test(t))throw 0;
  return t}
 async function phon(t){try{const j=await(await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+encodeURIComponent(t.toLowerCase()))).json();return j[0].phonetic||j[0].phonetics.find(p=>p.text).text}catch(e){return ''}}
-function lookup(word,ctx){
+function lookup(word,ctx,m){
  const inp=el('input',null,{value:word}),out=el('div');
  const run=async()=>{
   const term=inp.value.trim(),n=++req;if(!term)return;
@@ -80,7 +104,7 @@ function lookup(word,ctx){
    out.replaceChildren(el('p','Перевод (можно исправить):',{className:'m'}),fix,el('div',ipa,{className:'m'}),el('p',sent?'Всё предложение: '+sent:''),
     btn('＋ В изучаемые',e=>{const v=fix.value.trim();if(!v)return;if(!words.some(x=>x.term.toLowerCase()===term.toLowerCase()&&x.tr===v)){words.push({id:'w'+Date.now(),term,ctx,tr:v,ipa,mean:sent});save(words[words.length-1])}e.target.textContent='✓ Сохранено';e.target.disabled=true},'p'))
   }catch(e){if(n===req)out.replaceChildren(el('p','Перевод не получен. Проверьте интернет; возможно, исчерпан дневной лимит.'))}};
- popup(inp,box('row',btn('Перевести',run),btn('🔊',()=>say(inp.value))),el('p',ctx,{className:'m'}),out);
+ popup(inp,box('row',btn('Перевести',run),btn('🔊',()=>say(inp.value)),markBtn(m)),el('p',ctx,{className:'m'}),out);
  run()}
 
 function list(a){
@@ -97,7 +121,7 @@ function mark(w,ok){w.miss=Math.max(0,(w.miss||0)+(ok?-1:2));save(w)}
 
 function games(a){
  if(pick().length<3){a.append(el('p','Для игр сохраните хотя бы 3 слова с разными переводами.'));return}
- a.append(el('h2','Игры'),box('row',btn('Подбор пар',()=>pairs(false),'p'),btn('Пары на время',()=>pairs(true)),btn('Пропущенное слово',gap,'p')))}
+ a.append(el('h2','Игры'),box('row',btn('Подбор пар',()=>pairs(false),'p'),btn('Пары на время',()=>pairs(true)),btn('Пропущенное слово',gap,'p'),btn('Собери слово',build),btn('На слух',listen)))}
 
 function pairs(timed){
  clearInterval(timer);
@@ -124,6 +148,25 @@ function gap(){
   const b=btn(o.term,()=>{if(done)return;done=true;const ok=o===w;b.className=ok?'ok':'no';mark(w,ok);if(!ok)wrong(w);a.append(el('p',w.ctx),btn('Следующее →',gap,'p'))});
   opts.append(b)}
  a.replaceChildren(el('h2','Пропущенное слово'),el('p',found?w.ctx.replace(re,'_____'):'Какое слово значит «'+w.tr+'»?'),opts)}
+
+const one=a=>a[Math.floor(Math.random()*Math.min(a.length,5))];
+function build(){
+ clearInterval(timer);
+ const a=$('app'),pool=pick().filter(w=>/^[A-Za-z]{3,}$/.test(w.term));
+ if(!pool.length){popup(el('p','Нужно хотя бы одно слово от 3 букв.'));return}
+ const w=one(pool),goal=w.term.toLowerCase(),out=el('h2','…'),g=box('row');
+ let got='',miss=false;
+ for(const c of mix([...goal])){const b=btn(c,()=>{
+  if(c!==goal[got.length]){if(!miss){miss=true;mark(w,false)}wrong(w);return}
+  got+=c;out.textContent=got;b.disabled=true;
+  if(got===goal){if(!miss)mark(w,true);a.append(btn('Следующее →',build,'p'))}});g.append(b)}
+ a.replaceChildren(el('h3','Соберите слово: '+w.tr),out,g)}
+function listen(){
+ clearInterval(timer);
+ const a=$('app'),pool=pick(),w=one(pool),g=box('grid');let done=false;
+ for(const o of mix([w,...mix(pool.filter(x=>x!==w)).slice(0,3)])){const b=btn(o.tr,()=>{if(done)return;done=true;const ok=o===w;b.className=ok?'ok':'no';mark(w,ok);if(!ok)wrong(w);a.append(el('p',w.term),btn('Следующее →',listen,'p'))});g.append(b)}
+ a.replaceChildren(el('h3','Что вы услышали?'),btn('🔊 Прослушать',()=>say(w.term),'p'),el('p',''),g);
+ say(w.term)}
 
 const tabs={read:['📖 Читать',read],words:['📝 Слова',list],games:['🎮 Игры',games]};
 function show(t){tab=t;clearInterval(timer);$('app').replaceChildren();tabs[t][1]($('app'));
